@@ -38,9 +38,9 @@ jobs:
           echo "login ok"
           curl -sf http://localhost:8080/api/orders -H "Authorization: Bearer $TOKEN"
           curl -sf http://localhost:5173/ | grep -q '二手交易平台' && echo "frontend ok"
- load-test:
+  load-test:
     runs-on: ubuntu-latest
-   steps:
+    steps:
      - uses: actions/checkout@v4
      - name: Start full stack
        run: |
