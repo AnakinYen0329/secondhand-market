@@ -76,9 +76,9 @@ mvn test          # 後端
 cd frontend && npm test && npm run build   # 前端
 ```
 
-核心測試：20 人併發搶同一商品只有 1 人成功、冪等重送回同一訂單、賣家不能買自己商品、Kafka 發送失敗釋放預扣、取消釋放、消費端冪等、權限 403。
+核心測試：20 人併發搶同一商品只有 1 人成功、同 Idempotency-Key 連送 10 次只建 1 筆訂單、Kafka 同一事件投遞 10 次只建 1 筆、取消後商品釋放且第二人買得到、賣家不能買自己商品、Kafka 發送失敗釋放預扣、陌生人／賣家不能取消他人訂單、非賣家不能改／刪商品（403）。
 
-GitHub Actions 已驗證通過：後端 21 個測試、前端 12 個測試、Docker Compose 全棧 smoke test、100 人併發壓測，四個 job 全綠。
+GitHub Actions 已驗證通過：後端 26 個測試、前端 12 個測試、Docker Compose 全棧 smoke test、100 人併發壓測，四個 job 全綠（run #14）。
 
 ## 壓測：100 人同時搶同一件，不超賣
 
@@ -107,7 +107,7 @@ python3 load-test/concurrent_purchase.py --buyers 100 --base-url http://localhos
 | OpenAPI / Swagger | springdoc、Bearer JWT Authorize |
 | Actuator | health／info、liveness／readiness probes |
 | Docker Compose | 一鍵起全棧（9 容器含前端） |
-| JUnit / Mockito | 後端 21 測試：併發、冪等、權限 |
+| JUnit / Mockito | 後端 26 測試：併發、冪等×10、取消釋放再買、權限 403 |
 | GitHub Actions | 後端／前端／Docker 全棧／壓測四 job CI |
 
 ## 誠實限制
