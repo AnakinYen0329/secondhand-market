@@ -78,7 +78,7 @@ cd frontend && npm test && npm run build   # 前端
 
 核心測試：20 人併發搶同一商品只有 1 人成功、冪等重送回同一訂單、賣家不能買自己商品、Kafka 發送失敗釋放預扣、取消釋放、消費端冪等、權限 403。
 
-GitHub Actions 已驗證通過：後端 21 個測試、前端 12 個測試、Docker Compose 全棧 smoke test，三個 job 全綠。
+GitHub Actions 已驗證通過：後端 21 個測試、前端 12 個測試、Docker Compose 全棧 smoke test、100 人併發壓測，四個 job 全綠。
 
 ## 壓測：100 人同時搶同一件，不超賣
 
@@ -90,7 +90,7 @@ python3 load-test/concurrent_purchase.py            # 預設 100 位買家
 python3 load-test/concurrent_purchase.py --buyers 100 --base-url http://localhost:8080
 ```
 
-實測數字待 CI `load-test` job 跑完後填入（不先講未驗證數字）。
+**實測結果（GitHub Actions `load-test` job，2026-12-13，run #11／#12 皆通過）：100 位買家同時下單，成功 1 筆、被拒 99 筆、其他錯誤 0 筆、最終訂單恰好 1 筆，不超賣。下單耗時 wall 1.74s、p50 1436ms、p95 1489ms、max 1703ms**（CI runner 上 100 執行緒同時打單一 gateway 的數字，重點是正確性不是效能；結果同時寫入 CI step summary 與 annotation，[run #12](https://github.com/AnakinYen0329/secondhand-market/actions/runs/49092769868) 可查）。
 
 ## 技能對照（Java 後端）
 
@@ -108,7 +108,7 @@ python3 load-test/concurrent_purchase.py --buyers 100 --base-url http://localhos
 | Actuator | health／info、liveness／readiness probes |
 | Docker Compose | 一鍵起全棧（9 容器含前端） |
 | JUnit / Mockito | 後端 21 測試：併發、冪等、權限 |
-| GitHub Actions | 後端／前端／Docker 全棧三 job CI |
+| GitHub Actions | 後端／前端／Docker 全棧／壓測四 job CI |
 
 ## 誠實限制
 
