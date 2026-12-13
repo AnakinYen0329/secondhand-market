@@ -78,6 +78,8 @@ cd frontend && npm test && npm run build   # 前端
 
 核心測試：20 人併發搶同一商品只有 1 人成功、冪等重送回同一訂單、賣家不能買自己商品、Kafka 發送失敗釋放預扣、取消釋放、消費端冪等、權限 403。
 
+GitHub Actions 已驗證通過：後端 21 個測試、前端 12 個測試、Docker Compose 全棧 smoke test，三個 job 全綠。
+
 ## 技能對照（Java 後端）
 
 | 關鍵字 | 實作 |
@@ -93,7 +95,8 @@ cd frontend && npm test && npm run build   # 前端
 | OpenAPI / Swagger | springdoc、Bearer JWT Authorize |
 | Actuator | health／info、liveness／readiness probes |
 | Docker Compose | 一鍵起全棧（9 容器含前端） |
-| JUnit / Mockito | 併發、冪等、權限測試 |
+| JUnit / Mockito | 後端 21 測試：併發、冪等、權限 |
+| GitHub Actions | 後端／前端／Docker 全棧三 job CI |
 
 ## 誠實限制
 
