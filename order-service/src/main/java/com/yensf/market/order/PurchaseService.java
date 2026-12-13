@@ -9,7 +9,7 @@ import java.util.function.Function;
   private final ReservationStore store;
   private final Function<String,ProductClient.ProductView> productLookup;
   private final java.util.function.Consumer<OrderEvent> publisher;
-  public PurchaseService(ReservationStore store,ProductClient client,EventPublisher pub){
+  @org.springframework.beans.factory.annotation.Autowired public PurchaseService(ReservationStore store,ProductClient client,EventPublisher pub){
     this(store,client::get,pub::publish);
   }
   PurchaseService(ReservationStore store,Function<String,ProductClient.ProductView> lookup,

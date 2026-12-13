@@ -11,6 +11,11 @@ spring:
     consumer:
       auto-offset-reset: earliest
 management:
+  health:
+    defaults:
+      enabled: false
+    ping:
+      enabled: true
   endpoint:
     health:
       probes:

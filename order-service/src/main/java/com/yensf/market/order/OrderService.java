@@ -11,7 +11,7 @@ import java.util.List;
 @Service public class OrderService{
   private final OrderRepository repo; private final ReservationStore store;
   private final java.util.function.Consumer<OrderEvent> publisher;
-  public OrderService(OrderRepository r,ReservationStore s,EventPublisher p){this(r,s,p::publish);}
+  @org.springframework.beans.factory.annotation.Autowired public OrderService(OrderRepository r,ReservationStore s,EventPublisher p){this(r,s,p::publish);}
   OrderService(OrderRepository r,ReservationStore s,java.util.function.Consumer<OrderEvent> pub){
     repo=r;store=s;publisher=pub;}
   public List<OrderEntity> mine(AuthUser u){return repo.findByBuyerIdOrderByCreatedAtDesc(u.id());}

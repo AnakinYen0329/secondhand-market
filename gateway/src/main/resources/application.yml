@@ -13,7 +13,7 @@ spring:
           filters:
             - name: Retry
               args:
-                retries: 20
+                retries: 60
                 statuses: SERVICE_UNAVAILABLE
                 methods: GET,POST
                 backoff:
@@ -28,7 +28,7 @@ spring:
           filters:
             - name: Retry
               args:
-                retries: 20
+                retries: 60
                 statuses: SERVICE_UNAVAILABLE
                 methods: GET
                 backoff:
@@ -43,7 +43,7 @@ spring:
           filters:
             - name: Retry
               args:
-                retries: 20
+                retries: 60
                 statuses: SERVICE_UNAVAILABLE
                 methods: GET
                 backoff:
@@ -52,6 +52,11 @@ spring:
                   factor: 2
                   basedOnPreviousValue: false
 management:
+  health:
+    defaults:
+      enabled: false
+    ping:
+      enabled: true
   endpoints:
     web:
       exposure:

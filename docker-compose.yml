@@ -110,7 +110,10 @@ services:
       timeout: 3s
       retries: 24
       start_period: 10s
-    depends_on: [user-service, product-service, order-service]
+    depends_on:
+      user-service: {condition: service_healthy}
+      product-service: {condition: service_healthy}
+      order-service: {condition: service_healthy}
   frontend:
     restart: on-failure
     build: ./frontend

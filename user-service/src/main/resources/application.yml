@@ -12,6 +12,11 @@ spring:
       ddl-auto: update
     open-in-view: false
 management:
+  health:
+    defaults:
+      enabled: false
+    ping:
+      enabled: true
   endpoint:
     health:
       probes:
