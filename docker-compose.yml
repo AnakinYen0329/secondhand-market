@@ -106,13 +106,9 @@ services:
       timeout: 3s
       retries: 24
       start_period: 10s
-    depends_on:
-      user-service: {condition: service_healthy}
-      product-service: {condition: service_healthy}
-      order-service: {condition: service_healthy}
+    depends_on: [user-service, product-service, order-service]
   frontend:
     build: ./frontend
     ports: ["5173:80"]
-    depends_on:
-      gateway: {condition: service_healthy}
+    depends_on: [gateway]
 volumes: {pgdata: {}, mongodata: {}}
