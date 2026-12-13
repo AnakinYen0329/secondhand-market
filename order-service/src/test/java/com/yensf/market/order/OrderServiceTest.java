@@ -43,4 +43,23 @@ class OrderServiceTest{
     assertEquals(403,assertThrows(org.springframework.web.server.ResponseStatusException.class,
       ()->svc.ship(new AuthUser(5,"buyer"),"o1")).getStatusCode().value());
   }
+
+  @Test void consumerRepeatedDeliveryCreatesOneOrder() throws Exception{
+    OrderEventConsumer consumer=new OrderEventConsumer(repo);
+    // Kafka at-least-once：同一事件投遞 10 次，第一次建單、之後 orderId 已存在跳過
+    when(repo.existsById("o1")).thenReturn(false,true,true,true,true,true,true,true,true,true);
+    String json="{\"type\":\"ORDER_CREATED\",\"orderId\":\"o1\",\"productId\":\"p1\",\"buyerId\":5,\"sellerId\":2,\"title\":\"iPhone\",\"price\":14500,\"idempotencyKey\":\"k1\"}";
+    for(int i=0;i<10;i++) consumer.onEvent(json);
+    verify(repo,times(1)).save(any());
+  }
+  @Test void strangerAndSellerCannotCancelOthersOrder(){
+    when(repo.findById("o1")).thenReturn(Optional.of(order));
+    assertEquals(403,assertThrows(org.springframework.web.server.ResponseStatusException.class,
+      ()->svc.cancel(new AuthUser(99,"stranger"),"o1")).getStatusCode().value());
+    assertEquals(403,assertThrows(org.springframework.web.server.ResponseStatusException.class,
+      ()->svc.cancel(new AuthUser(2,"seller"),"o1")).getStatusCode().value());
+    assertEquals(OrderEntity.Status.CREATED,order.getStatus(),"被拒後訂單狀態不變");
+    verify(store,never()).release(any(),any());
+    assertTrue(events.isEmpty(),"被拒後不應發取消事件");
+  }
 }

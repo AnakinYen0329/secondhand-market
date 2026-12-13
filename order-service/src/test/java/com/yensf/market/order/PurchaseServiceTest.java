@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 /** 本機無 Redis/Kafka：以相同語意的 in-memory store 驗證核心邏輯（Lua 腳本在 CI Docker 驗證）。 */
 class PurchaseServiceTest{
   static class InMemoryStore implements ReservationStore{
@@ -58,5 +59,37 @@ class PurchaseServiceTest{
     assertThrows(RuntimeException.class,()->bad.purchase(new AuthUser(5,"b"),"p1","k1"));
     // 釋放後其他人可買
     assertNotNull(svc(store).purchase(new AuthUser(6,"c"),"p1","k2").orderId());
+  }
+
+  @Test void sameIdempotencyKeyResentTenTimesCreatesOneOrder(){
+    PurchaseService svc=svc(new InMemoryStore());
+    AuthUser buyer=new AuthUser(5,"buyer");
+    String orderId=svc.purchase(buyer,"p1","retry-key").orderId();
+    for(int i=0;i<9;i++)
+      assertEquals(orderId,svc.purchase(buyer,"p1","retry-key").orderId(),
+        "同 Idempotency-Key 第 "+(i+2)+" 次重送應回同一訂單");
+    assertEquals(1,published.size(),"重送 10 次只應發一筆建單事件");
+  }
+  @Test void cancelReleasesProductSoSecondBuyerCanPurchase(){
+    InMemoryStore store=new InMemoryStore();
+    PurchaseService svc=svc(store);
+    AuthUser first=new AuthUser(5,"first");
+    String firstOrderId=svc.purchase(first,"p1","k1").orderId();
+    // 商品已被預扣：第二人此時買不到
+    assertEquals(409,assertThrows(ResponseStatusException.class,
+      ()->svc.purchase(new AuthUser(6,"second"),"p1","k2")).getStatusCode().value());
+    // 第一位買家取消訂單（釋放預扣＋發取消事件同步商品回 AVAILABLE）
+    OrderRepository repo=mock(OrderRepository.class);
+    OrderEntity entity=new OrderEntity(firstOrderId,"p1",5,2,"iPhone",new BigDecimal("14500"),"k1");
+    when(repo.findById(firstOrderId)).thenReturn(Optional.of(entity));
+    List<OrderEvent> cancelEvents=new ArrayList<>();
+    OrderService orders=new OrderService(repo,store,cancelEvents::add);
+    assertEquals(OrderEntity.Status.CANCELLED,orders.cancel(first,firstOrderId).getStatus());
+    assertEquals(1,cancelEvents.size());
+    assertEquals(OrderEvent.CANCELLED,cancelEvents.get(0).type());
+    // 釋放後第二人買得到，且是新訂單
+    String secondOrderId=svc.purchase(new AuthUser(6,"second"),"p1","k2").orderId();
+    assertNotEquals(firstOrderId,secondOrderId);
+    assertEquals(2,published.size(),"取消前後各一筆建單事件");
   }
 }

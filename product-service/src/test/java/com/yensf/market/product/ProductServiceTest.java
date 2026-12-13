@@ -24,4 +24,13 @@ class ProductServiceTest{
   @Test void searchDelegates(){ when(mongo.find(any(),eq(Product.class))).thenReturn(List.of()); assertTrue(svc.list("phone","手機").isEmpty()); }
   @Test void missingProduct404(){ when(repo.findById("x")).thenReturn(Optional.empty());
     assertEquals(404,assertThrows(ResponseStatusException.class,()->svc.get("x")).getStatusCode().value()); }
+
+  @Test void nonOwnerCannotUpdate(){
+    Product p=new Product("iPhone","d",BigDecimal.TEN,"手機","九成新",2,"seller");
+    when(repo.findById("1")).thenReturn(Optional.of(p));
+    assertEquals(403,assertThrows(ResponseStatusException.class,
+      ()->svc.update(new AuthUser(9,"other"),"1","hacked","d",BigDecimal.ONE,"手機","全新")).getStatusCode().value());
+    assertEquals("iPhone",p.getTitle(),"被拒後商品內容不變");
+    verify(repo,never()).save(any());
+  }
 }
