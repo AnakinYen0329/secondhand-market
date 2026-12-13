@@ -1,0 +1,33 @@
+server:
+  port: ${PRODUCT_PORT:8082}
+spring:
+  application:
+    name: product-service
+  data:
+    mongodb:
+      uri: "${MONGODB_URI:mongodb://localhost:27017/market_products}"
+  kafka:
+    bootstrap-servers: "${KAFKA_BOOTSTRAP:localhost:9092}"
+    consumer:
+      auto-offset-reset: earliest
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"
+  level:
+    root: INFO
+    com.yensf.market: INFO
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs

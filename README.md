@@ -1,0 +1,107 @@
+# 分散式二手交易平台
+
+> 二手物品交易平台：每件商品只有 1 件，多人同時下單只有一人買到、不超賣。作者的 Java 後端作品集第二個作品。
+
+## 功能
+
+- 註冊／登入（JWT）、商品上架／搜尋／編輯／刪除（賣家權限）
+- 下單：Redis Lua 原子預扣 → Kafka 非同步建單，回 202 後查訂單
+- 冪等下單（Idempotency-Key）、取消訂單釋放商品、買家／賣家訂單查詢
+- 種子資料：20 件二手商品、demo／seller 測試帳號，clone 後一鍵有資料
+- 前端（React＋TypeScript）：專業電商排版——頂部導覽＋搜尋、分類列、商品卡（分類圖示佔位／實拍圖、賣家評分與成交數、地點）、排序與分頁載入、詳情規格表、訂單狀態時間軸、載入骨架與空狀態、手機底部導覽
+- API 專業化：統一錯誤格式 `{timestamp,status,code,message,path,details}`、商品／訂單分頁、商品圖片 URL 與賣家評分欄位、訂單狀態機 CREATED→SHIPPED→COMPLETED（可取消）、Swagger 文件、Actuator 健康檢查、請求 log
+
+## 技術架構
+
+```mermaid
+flowchart LR
+  C[React 前端 :5173] --> G[API Gateway :8080]
+  G --> U[user-service :8081]
+  G --> P[product-service :8082]
+  G --> O[order-service :8083]
+  U --> PG1[(PostgreSQL users)]
+  P --> MG[(MongoDB products)]
+  O --> PG2[(PostgreSQL orders)]
+  O --> R[(Redis 預扣)]
+  O --> K[Kafka order-events]
+  K --> O
+  K --> P
+```
+
+| 服務 | 職責 | 儲存 |
+|---|---|---|
+| frontend | 商品瀏覽、下單、訂單、上架 | — |
+| gateway | 路由入口 | — |
+| user-service | 註冊、登入、JWT 簽發 | PostgreSQL |
+| product-service | 商品 CRUD／搜尋、狀態同步 | MongoDB |
+| order-service | 下單預扣、建單、取消 | PostgreSQL + Redis + Kafka |
+
+## 為什麼這樣選
+
+- **商品用 MongoDB**：二手商品屬性不固定，文件型適合；**訂單用 PostgreSQL**：交易與唯一約束保一致性
+- **Redis Lua 原子預扣**：檢查＋寫入一次完成，併發下只有一人成功，不靠 DB 鎖硬扛
+- **Kafka 非同步建單**：下單先回 202 削峰，消費端冪等（orderId 去重）應對 at-least-once
+- **取消釋放**：刪預扣鍵＋事件同步商品回 AVAILABLE
+
+## 快速開始
+
+```bash
+cp .env.example .env   # 改 JWT_SECRET（至少 32 bytes）
+docker compose up --build
+# 前端: http://localhost:5173（demo / demo1234）
+# Gateway: http://localhost:8080
+```
+
+```bash
+# 登入種子帳號
+curl -s -X POST localhost:8080/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"demo","password":"demo1234"}'
+# 商品列表（分頁：page/size/sort/keyword/category/status）
+curl -s "localhost:8080/api/products?page=0&size=24&sort=newest"
+# API 文件（各服務 Swagger UI，經 gateway 需直連服務 port）
+# http://localhost:8082/swagger-ui.html（商品）· :8083（訂單）· :8081（帳號）
+# 健康檢查
+curl -s localhost:8080/actuator/health
+# 下單（帶上一步的 token 與商品 id）
+curl -s -X POST localhost:8080/api/orders/{productId} \
+  -H "Authorization: Bearer <token>" -H "Idempotency-Key: my-key-1"
+# 查訂單
+curl -s localhost:8080/api/orders -H "Authorization: Bearer <token>"
+```
+
+## 測試
+
+```bash
+mvn test          # 後端
+cd frontend && npm test && npm run build   # 前端
+```
+
+核心測試：20 人併發搶同一商品只有 1 人成功、冪等重送回同一訂單、賣家不能買自己商品、Kafka 發送失敗釋放預扣、取消釋放、消費端冪等、權限 403。
+
+## 技能對照（Java 後端）
+
+| 關鍵字 | 實作 |
+|---|---|
+| Spring Boot 3 / Java 21 | 四服務多模組 Maven |
+| Spring Cloud Gateway | 路由分流 |
+| Spring Security / JWT | common 共用驗證、BCrypt |
+| JPA / PostgreSQL | 使用者、訂單、唯一約束 |
+| MongoDB | 商品文件、關鍵字搜尋 |
+| Redis / Lua | 原子預扣防超賣、冪等鍵 |
+| Kafka | 非同步建單、事件同步商品狀態 |
+| React / TypeScript / Vite | 前端、Vitest 12 測試 |
+| OpenAPI / Swagger | springdoc、Bearer JWT Authorize |
+| Actuator | health／info、liveness／readiness probes |
+| Docker Compose | 一鍵起全棧（9 容器含前端） |
+| JUnit / Mockito | 併發、冪等、權限測試 |
+
+## 誠實限制
+
+- 本機 Docker 全免費；正式部署四服務＋Kafka 免費方案吃力，未部署
+- 付款、金流、物流未做；訂單狀態機 CREATED→SHIPPED→COMPLETED／CANCELLED，出貨與完成由買賣雙方手動確認
+- 預扣 TTL 24 小時，未付款逾時回收未做排程
+- 服務發現用固定 URL，未上 Eureka／註冊中心
+
+## 作者
+
+顏顏聖峰 · Matthewyen30909@gmail.com · https://github.com/AnakinYen0329

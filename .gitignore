@@ -1,0 +1,8 @@
+target/
+.env
+*.log
+.idea/
+*.iml
+node_modules/
+dist/
+*.tsbuildinfo
