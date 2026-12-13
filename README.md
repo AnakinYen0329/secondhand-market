@@ -80,6 +80,18 @@ cd frontend && npm test && npm run build   # 前端
 
 GitHub Actions 已驗證通過：後端 21 個測試、前端 12 個測試、Docker Compose 全棧 smoke test，三個 job 全綠。
 
+## 壓測：100 人同時搶同一件，不超賣
+
+`load-test/concurrent_purchase.py`（純 Python 標準函式庫，免安裝）：註冊 1 位賣家上架 1 件商品、註冊 100 位買家，100 個執行緒以 Barrier 同步同時下單，統計成功（202）／被拒（409）／耗時（p50／p95／max），並等 Kafka 非同步建單後查賣家已售訂單，斷言成功恰好 1 筆、其餘 99 筆被拒、最終訂單恰好 1 筆（任一不成立 exit 1）。
+
+```bash
+docker compose up --build -d
+python3 load-test/concurrent_purchase.py            # 預設 100 位買家
+python3 load-test/concurrent_purchase.py --buyers 100 --base-url http://localhost:8080
+```
+
+實測數字待 CI `load-test` job 跑完後填入（不先講未驗證數字）。
+
 ## 技能對照（Java 後端）
 
 | 關鍵字 | 實作 |
