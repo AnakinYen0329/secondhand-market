@@ -23,6 +23,7 @@
 """
 import argparse
 import json
+import os
 import statistics
 import sys
 import threading
@@ -174,6 +175,27 @@ def main():
                 break
         time.sleep(2)
     print(f"[result] 最終訂單數: {len(orders)}")
+
+    # CI 可見證據：寫入 GitHub Actions step summary 與 annotation，
+    # 不用登入讀 log 也能看到實測數字（本機執行無此環境變數，自動跳過）
+    summary = (f"buyers={n} success={len(successes)} rejected={len(conflicts)} "
+               f"other={len(others)} final_orders={len(orders)} "
+               f"wall={wall:.2f}s p50={percentile(latencies_ms, 50):.0f}ms "
+               f"p95={percentile(latencies_ms, 95):.0f}ms "
+               f"max={max(latencies_ms):.0f}ms")
+    print(f"::notice title=Load test result::{summary}")
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as fh:
+            fh.write("## 壓測：100 人同時搶同一件\n\n"
+                     f"- 買家數：{n}\n"
+                     f"- 成功（202）：{len(successes)}，被拒（409）：{len(conflicts)}，"
+                     f"其他：{len(others)}\n"
+                     f"- 最終訂單數：{len(orders)}\n"
+                     f"- 下單耗時：wall {wall:.2f}s，"
+                     f"p50 {percentile(latencies_ms, 50):.0f}ms，"
+                     f"p95 {percentile(latencies_ms, 95):.0f}ms，"
+                     f"max {max(latencies_ms):.0f}ms\n")
     if len(orders) != 1:
         failures.append(f"最終訂單應恰好 1 筆，實際 {len(orders)} 筆")
     elif successes and orders[0].get("id") != successes[0][1][1].get("orderId"):
