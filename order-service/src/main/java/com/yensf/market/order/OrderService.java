@@ -64,6 +64,20 @@ import java.util.List;
       throw new ResponseStatusException(HttpStatus.CONFLICT,"order not completable");
     repo.save(o); publish(OrderEvent.COMPLETED,o); return o;
   }
+  /** 逾時回收：CREATED 超過 TTL（預設 24 小時）未出貨視為未付款逾時，
+      自動取消、釋放 Redis 預扣、發取消事件同步商品回 AVAILABLE。回回收筆數。 */
+  @Transactional public int expireStaleOrders(java.time.Instant now,java.time.Duration ttl){
+    var stale=repo.findByStatusAndCreatedAtBefore(OrderEntity.Status.CREATED,now.minus(ttl));
+    int count=0;
+    for(OrderEntity o:stale){
+      if(!o.transitionTo(OrderEntity.Status.CANCELLED)) continue;
+      repo.save(o);
+      store.release(o.getProductId(),o.getId());
+      publish(OrderEvent.CANCELLED,o);
+      count++;
+    }
+    return count;
+  }
   private void publish(String type,OrderEntity o){
     publisher.accept(new OrderEvent(type,o.getId(),o.getProductId(),o.getBuyerId(),
       o.getSellerId(),o.getTitle(),o.getPrice(),null));

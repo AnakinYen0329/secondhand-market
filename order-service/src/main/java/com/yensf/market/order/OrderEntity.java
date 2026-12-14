@@ -42,6 +42,7 @@ public class OrderEntity{
   public String getTitle(){return title;} public BigDecimal getPrice(){return price;}
   public Status getStatus(){return status;}
   public void setStatus(Status s){status=s;updatedAt=Instant.now();}
+  void setCreatedAt(Instant t){createdAt=t;}
   public Instant getCreatedAt(){return createdAt;} public Instant getUpdatedAt(){return updatedAt;}
   public Instant getShippedAt(){return shippedAt;}
   public Instant getCompletedAt(){return completedAt;}

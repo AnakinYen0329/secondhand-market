@@ -7,6 +7,8 @@
 - 註冊／登入（JWT）、商品上架／搜尋／編輯／刪除（賣家權限）
 - 下單：Redis Lua 原子預扣 → Kafka 非同步建單，回 202 後查訂單
 - 冪等下單（Idempotency-Key）、取消訂單釋放商品、買家／賣家訂單查詢
+- 預扣逾時回收：CREATED 超過 24 小時未出貨，排程自動取消、釋放預扣、商品回 AVAILABLE（`ORDER_EXPIRY_TTL_HOURS` 可調）
+- Kafka 站內通知：獨立 consumer group 消費 order-events，訂單成立通知賣家、出貨／完成／取消通知相關方，`GET /api/orders/notifications/mine` 查詢，冪等不重複通知
 - 種子資料：20 件二手商品、demo／seller 測試帳號，clone 後一鍵有資料
 - 前端（React＋TypeScript）：專業電商排版——頂部導覽＋搜尋、分類列、商品卡（分類圖示佔位／實拍圖、賣家評分與成交數、地點）、排序與分頁載入、詳情規格表、訂單狀態時間軸、載入骨架與空狀態、手機底部導覽
 - API 專業化：統一錯誤格式 `{timestamp,status,code,message,path,details}`、商品／訂單分頁、商品圖片 URL 與賣家評分欄位、訂單狀態機 CREATED→SHIPPED→COMPLETED（可取消）、Swagger 文件、Actuator 健康檢查、請求 log
@@ -43,14 +45,22 @@ flowchart LR
 - **Kafka 非同步建單**：下單先回 202 削峰，消費端冪等（orderId 去重）應對 at-least-once
 - **取消釋放**：刪預扣鍵＋事件同步商品回 AVAILABLE
 
-## 快速開始
+## 快速開始（重現步驟）
+
+前置：Docker 與 Docker Compose（本機免裝 Java／Node，全部容器化）。
 
 ```bash
-cp .env.example .env   # 改 JWT_SECRET（至少 32 bytes）
-docker compose up --build
-# 前端: http://localhost:5173（demo / demo1234）
-# Gateway: http://localhost:8080
+git clone https://github.com/AnakinYen0329/secondhand-market.git
+cd secondhand-market
+cp .env.example .env   # 改 JWT_SECRET（至少 32 bytes）；DB_PASSWORD 可保留預設
+docker compose up --build   # 9 容器：4 服務＋前端＋PostgreSQL/MongoDB/Redis/Kafka
+# 等 gateway 健康（首次 build 約數分鐘），開前端 http://localhost:5173
+# 種子帳號 demo / demo1234（另有 seller 賣家帳號），已有 20 件種子商品
+# Gateway API: http://localhost:8080
+# 停止：Ctrl+C 後 docker compose down；重置資料：docker compose down -v
 ```
+
+此流程由 GitHub Actions `docker-integration` 與 `load-test` job 每次 push 實跑驗證（起全棧→商品→登入→訂單→前端），等同在乾淨環境重現。
 
 ```bash
 # 登入種子帳號
@@ -76,7 +86,7 @@ mvn test          # 後端
 cd frontend && npm test && npm run build   # 前端
 ```
 
-核心測試：20 人併發搶同一商品只有 1 人成功、同 Idempotency-Key 連送 10 次只建 1 筆訂單、Kafka 同一事件投遞 10 次只建 1 筆、取消後商品釋放且第二人買得到、賣家不能買自己商品、Kafka 發送失敗釋放預扣、陌生人／賣家不能取消他人訂單、非賣家不能改／刪商品（403）。
+核心測試：20 人併發搶同一商品只有 1 人成功、同 Idempotency-Key 連送 10 次只建 1 筆訂單、Kafka 同一事件投遞 10 次只建 1 筆、取消後商品釋放且第二人買得到、賣家不能買自己商品、Kafka 發送失敗釋放預扣、陌生人／賣家不能取消他人訂單、非賣家不能改／刪商品（403）、逾時訂單自動回收釋放、Kafka 通知收件人與冪等。
 
 GitHub Actions 已驗證通過：後端 26 個測試、前端 12 個測試、Docker Compose 全棧 smoke test、100 人併發壓測，四個 job 全綠（run #14）。
 
@@ -114,7 +124,6 @@ python3 load-test/concurrent_purchase.py --buyers 100 --base-url http://localhos
 
 - 本機 Docker 全免費；正式部署四服務＋Kafka 免費方案吃力，未部署
 - 付款、金流、物流未做；訂單狀態機 CREATED→SHIPPED→COMPLETED／CANCELLED，出貨與完成由買賣雙方手動確認
-- 預扣 TTL 24 小時，未付款逾時回收未做排程
 - 服務發現用固定 URL，未上 Eureka／註冊中心
 
 ## 作者
