@@ -1,0 +1,34 @@
+name: Soak test (manual, ~1h)
+# 手動觸發的一小時壓測，不在每次 push 跑，避免吃免費分鐘。
+# 公開 repo 的標準 runner 分鐘免費；私有 repo 每月有免費額度（Free 2,000 分鐘），
+# 一次約 70 分鐘（起棧+60 分壓測）。單一 job 上限 6 小時，本流程約 1.2 小時，安全。
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: "壓測分鐘數（預設 60；先試跑可填 5）"
+        default: "60"
+        required: true
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start full stack
+        run: |
+          echo "JWT_SECRET=ci-secret-at-least-32-bytes-long-1234" > .env
+          docker compose up --build -d
+      - name: Soak test (simulated users, not real traffic)
+        run: python3 load-test/soak_test.py --duration-minutes ${{ inputs.duration_minutes }} --out-dir soak-out
+      - name: Upload result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-result
+          path: soak-out/
+      - name: Dump logs on failure
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --tail=200
