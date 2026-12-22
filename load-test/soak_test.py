@@ -19,7 +19,8 @@
 
 輸出：stdout 即時每分鐘摘要；結束寫 soak-result.json 與 soak-result.md
 （RPS、p50/p95/p99、錯誤率、各情境統計、搶購輪次正確性）。
-錯誤定義：HTTP >=500 或連線例外；409 搶購被拒是預期行為，不算錯誤。
+錯誤定義：HTTP >=500、刷新後仍 401 或連線例外；409 搶購被拒是預期行為，不算錯誤。
+JWT 有效期 30 分鐘：帳號每 20 分鐘主動重新登入，遇 401 立即重新登入重試一次。
 
 用法：
   docker compose up --build -d
@@ -134,12 +135,45 @@ class Stats:
         }
 
 
+class Account:
+    """帳號 + token 自動刷新：20 分鐘主動重登，401 強制重登。"""
+    REFRESH_AFTER_S = 20 * 60
+    def __init__(self, username, token):
+        self.username = username
+        self.token = token
+        self.issued_at = time.time()
+        self.lock = threading.Lock()
+    def refresh(self, base, force=False):
+        with self.lock:
+            if not force and time.time() - self.issued_at < self.REFRESH_AFTER_S:
+                return self.token
+            status, body, _ = request(base, "POST", "/api/auth/login", body={
+                "username": self.username, "password": PASSWORD})
+            if status == 200 and "token" in body:
+                self.token = body["token"]
+                self.issued_at = time.time()
+            return self.token
+    def current(self, base):
+        if time.time() - self.issued_at >= self.REFRESH_AFTER_S:
+            return self.refresh(base)
+        return self.token
+
+def request_auth(base, method, path, account, body=None, headers=None, timeout=15):
+    status, payload, dt = request(base, method, path, token=account.current(base),
+                                  body=body, headers=headers, timeout=timeout)
+    if status == 401:
+        account.refresh(base, force=True)
+        status, payload, dt2 = request(base, method, path, token=account.token,
+                                       body=body, headers=headers, timeout=timeout)
+        dt += dt2
+    return status, payload, dt
+
 def register(base, username):
     status, body, _ = request(base, "POST", "/api/auth/register", body={
         "username": username, "email": f"{username}@example.com", "password": PASSWORD})
     if status != 201 or "token" not in body:
         raise SystemExit(f"註冊失敗 {username}: HTTP {status} {body}")
-    return body["token"]
+    return Account(username, body["token"])
 
 
 def wait_ready(base, deadline_s=300):
@@ -155,7 +189,7 @@ def wait_ready(base, deadline_s=300):
     raise SystemExit(f"gateway 未在 {deadline_s}s 內就緒：{base}")
 
 
-def vu_worker(base, token, product_ids, stats, stop_at, rng):
+def vu_worker(base, account, product_ids, stats, stop_at, rng):
     """一位虛擬使用者：依權重隨機打情境，請求間 think time 0.2-1.0s。"""
     scenarios = (["list"] * 40 + ["search"] * 20 + ["detail"] * 15
                  + ["orders"] * 15 + ["notifications"] * 10)
@@ -172,50 +206,49 @@ def vu_worker(base, token, product_ids, stats, stop_at, rng):
                 pid = rng.choice(product_ids)
                 status, _, dt = request(base, "GET", f"/api/products/{pid}")
             elif scenario == "orders":
-                status, _, dt = request(base, "GET", "/api/orders?page=0&size=20", token=token)
+                status, _, dt = request_auth(base, "GET", "/api/orders?page=0&size=20", account)
             else:
-                status, _, dt = request(base, "GET", "/api/orders/notifications/mine", token=token)
-            stats.record(scenario, status, dt, status >= 500)
+                status, _, dt = request_auth(base, "GET", "/api/orders/notifications/mine", account)
+            stats.record(scenario, status, dt, status >= 500 or status == 401)
         except Exception:
             stats.record(scenario, 0, 0, True)
         time.sleep(rng.uniform(0.2, 1.0))
 
 
-def race_round(base, seller_token, buyer_tokens, stats, run, round_no):
+def race_round(base, seller, buyers, stats, run, round_no):
     """一輪搶同一件：斷言恰好 1 成功、其餘 409、最終訂單恰好 1 筆。"""
-    status, product, _ = request(base, "POST", "/api/products", token=seller_token, body={
+    status, product, _ = request_auth(base, "POST", "/api/products", seller, body={
         "title": f"soak 搶購商品 {run}-{round_no}", "description": "壓測用，只有一件",
         "price": 100, "category": "其他", "condition": "九成新",
         "imageUrls": [], "location": "台北"})
     if status != 201 or "id" not in product:
         return {"round": round_no, "ok": False, "reason": f"上架失敗 HTTP {status}"}
     pid = product["id"]
-    barrier = threading.Barrier(len(buyer_tokens))
+    barrier = threading.Barrier(len(buyers))
 
     def buy(i):
         barrier.wait()
-        return request(base, "POST", f"/api/orders/{pid}", token=buyer_tokens[i],
-                       headers={"Idempotency-Key": f"soak-{run}-{round_no}-{i}"})
+        return request_auth(base, "POST", f"/api/orders/{pid}", buyers[i],
+                            headers={"Idempotency-Key": f"soak-{run}-{round_no}-{i}"})
 
-    with ThreadPoolExecutor(max_workers=len(buyer_tokens)) as pool:
-        results = list(pool.map(buy, range(len(buyer_tokens))))
+    with ThreadPoolExecutor(max_workers=len(buyers)) as pool:
+        results = list(pool.map(buy, range(len(buyers))))
     for status, _, dt in results:
-        stats.record("race_order", status, dt, status >= 500)
+        stats.record("race_order", status, dt, status >= 500 or status == 401)
     success = sum(1 for s, _, _ in results if s == 202)
     conflict = sum(1 for s, _, _ in results if s == 409)
     other = len(results) - success - conflict
     orders = []
     deadline = time.time() + 60
     while time.time() < deadline:
-        status, body, _ = request(base, "GET", "/api/orders/sold?page=0&size=100",
-                                  token=seller_token)
+        status, body, _ = request_auth(base, "GET", "/api/orders/sold?page=0&size=100", seller)
         if status == 200:
             orders = [o for o in body.get("content", []) if o.get("productId") == pid]
             if orders:
                 break
         time.sleep(2)
-    ok = success == 1 and conflict == len(buyer_tokens) - 1 and other == 0 and len(orders) == 1
-    return {"round": round_no, "ok": ok, "buyers": len(buyer_tokens),
+    ok = success == 1 and conflict == len(buyers) - 1 and other == 0 and len(orders) == 1
+    return {"round": round_no, "ok": ok, "buyers": len(buyers),
             "success_202": success, "rejected_409": conflict, "other": other,
             "final_orders": len(orders)}
 
@@ -237,10 +270,10 @@ def main():
 
     wait_ready(base)
     print(f"[setup] gateway 就緒，run={run}，總時長 {args.duration_minutes} 分鐘", flush=True)
-    seller_token = register(base, f"soak_seller_{run}")
+    seller = register(base, f"soak_seller_{run}")
     with ThreadPoolExecutor(max_workers=20) as pool:
-        vu_tokens = list(pool.map(lambda i: register(base, f"soak_vu_{run}_{i}"), range(80)))
-        buyer_tokens = list(pool.map(
+        vu_accounts = list(pool.map(lambda i: register(base, f"soak_vu_{run}_{i}"), range(80)))
+        buyer_accounts = list(pool.map(
             lambda i: register(base, f"soak_buyer_{run}_{i}"), range(args.race_buyers)))
     status, body, _ = request(base, "GET", "/api/products?size=50")
     product_ids = [p["id"] for p in body.get("content", []) if "id" in p]
@@ -257,7 +290,7 @@ def main():
             if time.time() - started >= total_s:
                 break
             round_no += 1
-            result = race_round(base, seller_token, buyer_tokens, stats, run, round_no)
+            result = race_round(base, seller, buyer_accounts, stats, run, round_no)
             races.append(result)
             print(f"[race] 第 {round_no} 輪 ok={result['ok']} {result}", flush=True)
 
@@ -270,7 +303,7 @@ def main():
         print(f"[stage] VU={vus}，持續 {stage_s / 60:.1f} 分鐘", flush=True)
         threads = [threading.Thread(
             target=vu_worker,
-            args=(base, vu_tokens[i % len(vu_tokens)], product_ids, stats, stop_at,
+            args=(base, vu_accounts[i % len(vu_accounts)], product_ids, stats, stop_at,
                   random.Random(run + str(i))), daemon=True)
             for i in range(vus)]
         for t in threads:
