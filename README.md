@@ -81,6 +81,8 @@ python3 load-test/concurrent_purchase.py --buyers 100
 
 壓測以 100 位買家同時搶購同一件商品。實測結果：**成功 1 筆、被拒 99 筆、其他錯誤 0 筆、最終訂單 1 筆**，總耗時 1.74 秒。此為 CI 環境數據，重點是正確性而非效能；[Actions run #12](https://github.com/AnakinYen0329/secondhand-market/actions/runs/49092769868) 可查證。
 
+另外以 `load-test/soak_test.py` 做 1 小時 soak 壓測（GitHub Actions 手動觸發 `soak-test.yml`）：虛擬使用者 10 → 30 → 50 → 80 → 20 分段升降載，混合瀏覽、搜尋、詳情、訂單與通知，每 5 分鐘穿插 50 人搶同一件商品。實測結果（2026-12-22）：**總請求 273,728、avg RPS 76.02、p50/p95/p99 為 2.9/4.3/7.6 ms、錯誤率 0%、11 輪搶購每輪恰 1 筆成功且最終訂單恰 1 筆**；[Actions run](https://github.com/AnakinYen0329/secondhand-market/actions/runs/50972875020) 可查證。此為 CI 單機 localhost 虛擬使用者模擬，非真實使用者量或生產流量，延遲受同機 loopback 影響；重點是持續負載下防超賣正確性不破。
+
 ## 技術對照
 
 | 技術 | 用途 |
