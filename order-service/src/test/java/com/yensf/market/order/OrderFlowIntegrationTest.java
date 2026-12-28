@@ -60,7 +60,7 @@ class OrderFlowIntegrationTest {
 
   @Container
   static final KafkaContainer KAFKA =
-      new KafkaContainer(DockerImageName.parse("apache/kafka:3.9.0"));
+      new KafkaContainer(DockerImageName.parse("apache/kafka:3.9.0").asCompatibleSubstituteFor("confluentinc/cp-kafka"));
 
   @DynamicPropertySource
   static void containerProperties(DynamicPropertyRegistry registry) {
