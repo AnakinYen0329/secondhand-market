@@ -17,6 +17,8 @@ Java 21 / Spring Boot 微服務作品，含 React 前端、Docker Compose 一鍵
 
 ## 架構
 
+![系統架構（四服務）](docs/architecture.png)
+
 ```mermaid
 flowchart LR
   C[React 前端 :5173] --> G[API Gateway :8080]
